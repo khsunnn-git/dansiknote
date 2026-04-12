@@ -1,0 +1,5 @@
+# Copy this file to android/key.properties before building a store release.
+storeFile=upload-keystore.jks
+storePassword=replace-me
+keyAlias=upload
+keyPassword=replace-me

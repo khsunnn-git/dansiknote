@@ -1,0 +1,347 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
+
+import 'providers/fasting_provider.dart';
+import 'screens/home_screen.dart';
+import 'screens/record_screen.dart';
+import 'screens/settings_screen.dart';
+import 'services/notification_service.dart';
+import 'services/storage_service.dart';
+import 'theme/app_palette.dart';
+import 'widgets/app_bottom_navigation.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('ko_KR');
+  final notificationService = NotificationService();
+  await notificationService.initialize();
+
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) =>
+          FastingProvider(
+            storageService: StorageService(),
+            notificationService: notificationService,
+          )..initialize(),
+      child: const FastingLogApp(),
+    ),
+  );
+}
+
+class FastingLogApp extends StatelessWidget {
+  const FastingLogApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<FastingProvider>(
+      builder: (context, fastingProvider, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: '단식노트',
+          locale: const Locale('ko', 'KR'),
+          supportedLocales: const [Locale('ko', 'KR')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          themeMode: fastingProvider.themeMode,
+          theme: _buildTheme(Brightness.light),
+          darkTheme: _buildTheme(Brightness.dark),
+          home: const AppShell(),
+        );
+      },
+    );
+  }
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final colorScheme =
+        (brightness == Brightness.light
+                ? const ColorScheme.light(
+                    primary: AppPalette.accent,
+                    onPrimary: AppPalette.white,
+                    secondary: AppPalette.accentSoft,
+                    onSecondary: AppPalette.white,
+                    surface: AppPalette.white,
+                    onSurface: AppPalette.textPrimary,
+                    error: AppPalette.accentSoft,
+                    onError: AppPalette.white,
+                    outline: AppPalette.shadow,
+                    shadow: AppPalette.shadow,
+                    surfaceTint: Colors.transparent,
+                  )
+                : const ColorScheme.dark(
+                    primary: AppPalette.accent,
+                    onPrimary: AppPalette.white,
+                    secondary: AppPalette.accentSoft,
+                    onSecondary: AppPalette.white,
+                    surface: AppPalette.darkCardBackground,
+                    onSurface: AppPalette.darkTextPrimary,
+                    error: AppPalette.accentSoft,
+                    onError: AppPalette.white,
+                    outline: AppPalette.darkBorder,
+                    shadow: AppPalette.darkShadow,
+                    surfaceTint: Colors.transparent,
+                  ))
+            .copyWith(
+              primaryContainer: AppPalette.accentSoft,
+              onPrimaryContainer: AppPalette.white,
+              secondaryContainer: brightness == Brightness.light
+                  ? AppPalette.surface
+                  : AppPalette.darkSurface,
+              onSecondaryContainer: brightness == Brightness.light
+                  ? AppPalette.textPrimary
+                  : AppPalette.darkTextPrimary,
+              tertiary: brightness == Brightness.light
+                  ? AppPalette.textMuted
+                  : AppPalette.darkTextMuted,
+              onTertiary: AppPalette.white,
+              tertiaryContainer: brightness == Brightness.light
+                  ? AppPalette.surface
+                  : AppPalette.darkCardHighlight,
+              onTertiaryContainer: brightness == Brightness.light
+                  ? AppPalette.textPrimary
+                  : AppPalette.darkTextPrimary,
+              surfaceContainerLowest: brightness == Brightness.light
+                  ? AppPalette.white
+                  : AppPalette.darkButton,
+              surfaceContainerLow: brightness == Brightness.light
+                  ? AppPalette.white
+                  : AppPalette.darkCardBackground,
+              surfaceContainer: brightness == Brightness.light
+                  ? AppPalette.surface
+                  : AppPalette.darkSurface,
+              surfaceContainerHigh: brightness == Brightness.light
+                  ? AppPalette.white
+                  : AppPalette.darkCardBackground,
+              surfaceContainerHighest: brightness == Brightness.light
+                  ? AppPalette.surface
+                  : AppPalette.darkCardHighlight,
+              onSurfaceVariant: brightness == Brightness.light
+                  ? AppPalette.textSecondary
+                  : AppPalette.darkTextSecondary,
+              outlineVariant: brightness == Brightness.light
+                  ? AppPalette.shadow.withValues(alpha: 0.35)
+                  : AppPalette.darkBorder,
+              inverseSurface: brightness == Brightness.light
+                  ? AppPalette.textPrimary
+                  : AppPalette.white,
+              onInverseSurface: brightness == Brightness.light
+                  ? AppPalette.white
+                  : AppPalette.textPrimary,
+            );
+
+    final base = ThemeData(
+      useMaterial3: true,
+      fontFamily: 'Pretendard',
+      brightness: brightness,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: brightness == Brightness.light
+          ? AppPalette.white
+          : AppPalette.darkBackground,
+    );
+
+    final textTheme = base.textTheme.copyWith(
+      headlineLarge: base.textTheme.headlineLarge?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -1.2,
+      ),
+      headlineMedium: base.textTheme.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.8,
+      ),
+      titleLarge: base.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
+      ),
+      titleMedium: base.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      bodyLarge: base.textTheme.bodyLarge?.copyWith(height: 1.5),
+      bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.45),
+    );
+
+    return base.copyWith(
+      textTheme: textTheme,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: false,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: textTheme.titleLarge?.copyWith(
+          color: colorScheme.onSurface,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: brightness == Brightness.light
+            ? AppPalette.white
+            : AppPalette.darkCardBackground,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: brightness == Brightness.light
+            ? AppPalette.shadow.withValues(alpha: 0.35)
+            : AppPalette.darkBorder,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: brightness == Brightness.light
+            ? AppPalette.textPrimary
+            : AppPalette.darkCardHighlight,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: brightness == Brightness.light
+              ? AppPalette.white
+              : AppPalette.darkTextPrimary,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: brightness == Brightness.light
+            ? AppPalette.surface
+            : AppPalette.darkCardHighlight,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: BorderSide(
+            color: brightness == Brightness.light
+                ? AppPalette.shadow.withValues(alpha: 0.35)
+                : AppPalette.darkBorder,
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: const BorderSide(color: AppPalette.accent, width: 1.4),
+        ),
+        labelStyle: textTheme.bodyLarge?.copyWith(
+          color: brightness == Brightness.light
+              ? AppPalette.textSecondary
+              : AppPalette.darkTextSecondary,
+        ),
+        hintStyle: textTheme.bodyLarge?.copyWith(
+          color: brightness == Brightness.light
+              ? AppPalette.textMuted
+              : AppPalette.darkTextMuted,
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: brightness == Brightness.light
+            ? AppPalette.white
+            : AppPalette.darkCardBackground,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: Colors.transparent,
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: AppPalette.accent,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppPalette.textPrimary,
+          foregroundColor: AppPalette.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: AppPalette.accent),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: brightness == Brightness.light
+              ? AppPalette.textPrimary
+              : AppPalette.darkTextPrimary,
+          side: BorderSide(
+            color: brightness == Brightness.light
+                ? AppPalette.shadow.withValues(alpha: 0.35)
+                : AppPalette.darkBorder,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return AppPalette.accent;
+            }
+            return brightness == Brightness.light
+                ? AppPalette.surface
+                : AppPalette.darkCardHighlight;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return AppPalette.white;
+            }
+            return brightness == Brightness.light
+                ? AppPalette.textPrimary
+                : AppPalette.darkTextPrimary;
+          }),
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(
+              color: states.contains(WidgetState.selected)
+                  ? AppPalette.accent
+                  : brightness == Brightness.light
+                  ? AppPalette.shadow.withValues(alpha: 0.35)
+                  : AppPalette.darkBorder,
+            ),
+          ),
+          iconColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return AppPalette.white;
+            }
+            return brightness == Brightness.light
+                ? AppPalette.textSecondary
+                : AppPalette.darkTextSecondary;
+          }),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _selectedIndex = 0;
+
+  static const _screens = [HomeScreen(), RecordScreen(), SettingsScreen()];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBody: true,
+      body: IndexedStack(index: _selectedIndex, children: _screens),
+      bottomNavigationBar: AppBottomNavigation(
+        currentIndex: _selectedIndex,
+        onTap: (index) {
+          setState(() {
+            _selectedIndex = index;
+          });
+        },
+      ),
+    );
+  }
+}
