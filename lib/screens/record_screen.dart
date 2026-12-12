@@ -89,6 +89,8 @@ class _RecordScreenState extends State<RecordScreen>
                               currentDuration: provider.fastingDuration,
                               hasActiveFast: provider.hasActiveFast,
                               lastMealTime: provider.lastMealTime,
+                              onDelete: (session) =>
+                                  _deleteFastingSession(context, session),
                             ),
                           ],
                         ),
@@ -168,6 +170,18 @@ class _RecordScreenState extends State<RecordScreen>
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('체중 기록을 삭제했어요.')));
+    }
+  }
+
+  Future<void> _deleteFastingSession(
+    BuildContext context,
+    FastingSession session,
+  ) async {
+    await context.read<FastingProvider>().deleteFastingSession(session);
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('공복 기록을 삭제했어요.')));
     }
   }
 }
@@ -653,12 +667,14 @@ class _FastingHistoryTab extends StatelessWidget {
     required this.currentDuration,
     required this.hasActiveFast,
     required this.lastMealTime,
+    required this.onDelete,
   });
 
   final List<FastingSession> sessions;
   final Duration currentDuration;
   final bool hasActiveFast;
   final DateTime? lastMealTime;
+  final ValueChanged<FastingSession> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -684,15 +700,71 @@ class _FastingHistoryTab extends StatelessWidget {
           final isLast = entry.key == sessions.length - 1;
           return Padding(
             padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
-            child: _HistoryCard(
-              title:
-                  '${AppFormatters.formatDuration(entry.value.duration)} 진행완료',
-              subtitle:
-                  '시작 ${AppFormatters.formatMonthDayDot(entry.value.startedAt)} ${AppFormatters.formatTime(entry.value.startedAt)}',
+            child: _HistorySlidableCard(
+              session: entry.value,
+              onDelete: () => onDelete(entry.value),
             ),
           );
         }),
       ],
+    );
+  }
+}
+
+class _HistorySlidableCard extends StatelessWidget {
+  const _HistorySlidableCard({required this.session, required this.onDelete});
+
+  final FastingSession session;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
+                .withValues(alpha: isDark ? 0.42 : 0.14),
+            blurRadius: isDark ? 22 : 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Slidable(
+          key: ValueKey(
+            '${session.startedAt.toIso8601String()}_${session.endedAt.toIso8601String()}',
+          ),
+          endActionPane: ActionPane(
+            motion: const ScrollMotion(),
+            extentRatio: 90 / 350,
+            children: [
+              CustomSlidableAction(
+                onPressed: (_) => onDelete(),
+                autoClose: true,
+                backgroundColor: isDark
+                    ? AppPalette.accent
+                    : AppPalette.destructiveSurface,
+                child: _WeightActionLabel(
+                  label: '삭제',
+                  color: isDark ? AppPalette.white : AppPalette.destructiveText,
+                ),
+              ),
+            ],
+          ),
+          child: _HistoryCard(
+            title: '${AppFormatters.formatDuration(session.duration)} 진행완료',
+            subtitle:
+                '시작 ${AppFormatters.formatMonthDayDot(session.startedAt)} ${AppFormatters.formatTime(session.startedAt)}',
+            showShadow: false,
+            rounded: false,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -741,11 +813,15 @@ class _HistoryCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.highlighted = false,
+    this.showShadow = true,
+    this.rounded = true,
   });
 
   final String title;
   final String subtitle;
   final bool highlighted;
+  final bool showShadow;
+  final bool rounded;
 
   @override
   Widget build(BuildContext context) {
@@ -755,15 +831,17 @@ class _HistoryCard extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: isDark ? AppPalette.darkCardBackground : AppPalette.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
-                .withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: isDark ? 22 : 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        borderRadius: rounded ? BorderRadius.circular(16) : null,
+        boxShadow: showShadow
+            ? [
+                BoxShadow(
+                  color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
+                      .withValues(alpha: isDark ? 0.42 : 0.14),
+                  blurRadius: isDark ? 22 : 16,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

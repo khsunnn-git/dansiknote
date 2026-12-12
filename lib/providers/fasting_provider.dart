@@ -174,6 +174,21 @@ class FastingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> deleteFastingSession(FastingSession target) async {
+    _fastingHistory =
+        _fastingHistory
+            .where(
+              (session) =>
+                  session.startedAt != target.startedAt ||
+                  session.endedAt != target.endedAt,
+            )
+            .toList()
+          ..sort((a, b) => b.endedAt.compareTo(a.endedAt));
+
+    await _persist();
+    notifyListeners();
+  }
+
   Future<void> setGoalHours(int goalHours) async {
     _settings = _settings.copyWith(defaultGoalHours: goalHours);
     await _persist();
