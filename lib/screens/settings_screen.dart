@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/app_settings.dart';
+import '../models/user_profile.dart';
 import '../providers/fasting_provider.dart';
 import '../theme/app_palette.dart';
 import '../widgets/soft_gradient_background.dart';
@@ -20,11 +21,13 @@ class SettingsScreen extends StatelessWidget {
           ? SoftGradientBackground(
               child: SafeArea(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 32, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(20, 32, 20, 120),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const _SettingsHeader(),
+                      const SizedBox(height: 24),
+                      const _SettingsCard(child: _ProfileSection()),
                       const SizedBox(height: 24),
                       _SettingsCard(
                         child: Column(
@@ -120,41 +123,39 @@ class SettingsScreen extends StatelessWidget {
                                       : AppPalette.white,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16,
-                                    vertical: 8,
                                   ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   elevation: 0,
                                 ),
-                                child: SizedBox(
-                                  height: 24,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.replay_rounded,
-                                        size: 16,
-                                        color: isDark
-                                            ? AppPalette.textPrimary
-                                            : AppPalette.surface,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '데이터 초기화',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w500,
-                                              color: isDark
-                                                  ? AppPalette.textPrimary
-                                                  : AppPalette.surface,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.replay_rounded,
+                                      size: 16,
+                                      color: isDark
+                                          ? AppPalette.textPrimary
+                                          : AppPalette.surface,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '데이터 초기화',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            fontSize: 16,
+                                            height: 1.2,
+                                            fontWeight: FontWeight.w500,
+                                            color: isDark
+                                                ? AppPalette.textPrimary
+                                                : AppPalette.surface,
+                                          ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -328,7 +329,7 @@ class _ThemeOptionButton extends StatelessWidget {
               ? AppPalette.textPrimary
               : AppPalette.surface
         : isDark
-        ? AppPalette.darkTextPrimary
+        ? AppPalette.textSecondary
         : AppPalette.textPrimary;
 
     return Material(
@@ -360,6 +361,128 @@ class _ThemeOptionButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ProfileSection extends StatelessWidget {
+  const _ProfileSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final provider = context.watch<FastingProvider>();
+    final profile = provider.profile;
+
+    void update(UserProfile next) =>
+        context.read<FastingProvider>().setProfile(next);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '내 기본값',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: isDark ? AppPalette.darkTextPrimary : AppPalette.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '고른 내용에 맞춰 식단 탭의 안내와 운동이 바뀌어요.',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            fontSize: 14,
+            height: 1.5,
+            color: isDark
+                ? AppPalette.darkTextSecondary
+                : AppPalette.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _ProfileChoiceRow<FastingExperience>(
+          title: '단식 경험',
+          values: FastingExperience.values,
+          selected: profile.fastingExperience,
+          labelOf: (v) => v.label,
+          onSelected: (v) => update(profile.copyWith(fastingExperience: v)),
+        ),
+        const SizedBox(height: 14),
+        _ProfileChoiceRow<ExerciseHabit>(
+          title: '평소 운동',
+          values: ExerciseHabit.values,
+          selected: profile.exerciseHabit,
+          labelOf: (v) => v.label,
+          onSelected: (v) => update(profile.copyWith(exerciseHabit: v)),
+        ),
+        const SizedBox(height: 14),
+        _ProfileChoiceRow<HealthGoal>(
+          title: '목표',
+          values: HealthGoal.values,
+          selected: profile.goal,
+          labelOf: (v) => v.label,
+          onSelected: (v) => update(profile.copyWith(goal: v)),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileChoiceRow<T> extends StatelessWidget {
+  const _ProfileChoiceRow({
+    required this.title,
+    required this.values,
+    required this.selected,
+    required this.labelOf,
+    required this.onSelected,
+  });
+
+  final String title;
+  final List<T> values;
+  final T selected;
+  final String Function(T) labelOf;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final idleText = isDark
+        ? AppPalette.darkTextPrimary
+        : AppPalette.textPrimary;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: isDark
+                ? AppPalette.darkTextSecondary
+                : AppPalette.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final value in values)
+              ChoiceChip(
+                label: Text(labelOf(value)),
+                selected: value == selected,
+                showCheckmark: false,
+                selectedColor: AppPalette.accent,
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: value == selected ? AppPalette.white : idleText,
+                ),
+                onSelected: (_) => onSelected(value),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

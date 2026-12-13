@@ -4,13 +4,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/fasting_provider.dart';
+import 'screens/fasting_stage_detail_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/record_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/stats_screen.dart';
+import 'screens/healthy_eating_screen.dart';
 import 'services/notification_service.dart';
 import 'services/storage_service.dart';
 import 'theme/app_palette.dart';
 import 'widgets/app_bottom_navigation.dart';
+import 'widgets/fasting_end_time_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,11 +24,10 @@ Future<void> main() async {
 
   runApp(
     ChangeNotifierProvider(
-      create: (_) =>
-          FastingProvider(
-            storageService: StorageService(),
-            notificationService: notificationService,
-          )..initialize(),
+      create: (_) => FastingProvider(
+        storageService: StorageService(),
+        notificationService: notificationService,
+      )..initialize(),
       child: const FastingLogApp(),
     ),
   );
@@ -32,6 +35,8 @@ Future<void> main() async {
 
 class FastingLogApp extends StatelessWidget {
   const FastingLogApp({super.key});
+
+  static const _previewScreen = String.fromEnvironment('PREVIEW_SCREEN');
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +55,9 @@ class FastingLogApp extends StatelessWidget {
           themeMode: fastingProvider.themeMode,
           theme: _buildTheme(Brightness.light),
           darkTheme: _buildTheme(Brightness.dark),
-          home: const AppShell(),
+          home: _previewScreen == 'fasting_stage_detail'
+              ? const FastingStageDetailScreen()
+              : const AppShell(),
         );
       },
     );
@@ -324,13 +331,49 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
-  int _selectedIndex = 0;
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  static const _defaultInitialTab = int.fromEnvironment(
+    'INITIAL_TAB',
+    defaultValue: 0,
+  );
+  static const _longFastPromptThreshold = Duration(hours: 24);
 
-  static const _screens = [HomeScreen(), RecordScreen(), SettingsScreen()];
+  int _selectedIndex = _defaultInitialTab.clamp(0, 4);
+  bool _isLongFastPromptOpen = false;
+  DateTime? _acknowledgedLongFastStartTime;
+
+  static const _screens = [
+    HomeScreen(),
+    StatsScreen(),
+    HealthyEatingScreen(),
+    RecordScreen(),
+    SettingsScreen(),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<FastingProvider>();
+    _scheduleLongFastPromptIfNeeded(provider);
+
     return Scaffold(
       extendBody: true,
       body: IndexedStack(index: _selectedIndex, children: _screens),
@@ -344,4 +387,103 @@ class _AppShellState extends State<AppShell> {
       ),
     );
   }
+
+  void _scheduleLongFastPromptIfNeeded(FastingProvider provider) {
+    final startTime = provider.lastMealTime;
+
+    if (startTime == null) {
+      _acknowledgedLongFastStartTime = null;
+      return;
+    }
+
+    if (provider.fastingDuration < _longFastPromptThreshold) {
+      _acknowledgedLongFastStartTime = null;
+      return;
+    }
+
+    if (!provider.isInitialized ||
+        _isLongFastPromptOpen ||
+        _acknowledgedLongFastStartTime == startTime) {
+      return;
+    }
+
+    _isLongFastPromptOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        return;
+      }
+
+      final decision = await showDialog<_LongFastDecision>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('아직 공복 상태이신가요?'),
+            content: Text(
+              '단식이 24시간을 넘겼어요. 계속 기록할지, 마지막 식사 시간을 입력하고 종료할지 선택해주세요.',
+              style: Theme.of(dialogContext).textTheme.bodyMedium,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop(_LongFastDecision.stop);
+                },
+                child: const Text('중단하기'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(
+                    dialogContext,
+                  ).pop(_LongFastDecision.continueFasting);
+                },
+                child: const Text('계속하기'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      if (decision == _LongFastDecision.stop) {
+        final endedAt = await showDialog<DateTime>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) {
+            return FastingEndTimeDialog(
+              startedAt: startTime,
+              initialEndedAt: DateTime.now(),
+            );
+          },
+        );
+
+        if (!mounted) {
+          return;
+        }
+
+        if (endedAt != null) {
+          await context.read<FastingProvider>().finishFastAt(endedAt);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('입력한 시간으로 단식을 종료했어요.')),
+            );
+          }
+          _acknowledgedLongFastStartTime = null;
+        } else {
+          _acknowledgedLongFastStartTime = startTime;
+        }
+      } else {
+        _acknowledgedLongFastStartTime = startTime;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('단식을 계속 기록할게요.')));
+      }
+
+      _isLongFastPromptOpen = false;
+    });
+  }
 }
+
+enum _LongFastDecision { continueFasting, stop }

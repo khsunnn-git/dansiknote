@@ -19,6 +19,7 @@ abstract final class AppPalette {
   static const accentHighlight = Color(0xFFF78D99);
   static const destructiveSurface = Color(0xFFFEDFDF);
   static const destructiveText = Color(0xFFDA5968);
+  static const memoPaper = Color(0xFFFFFCF3);
 
   static const darkBackground = Color(0xFF111111);
   static const darkBackgroundGlow = Color(0xFF222222);

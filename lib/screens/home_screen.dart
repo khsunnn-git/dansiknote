@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../models/fasting_session.dart';
 import '../models/fasting_stage.dart';
+import '../models/fasting_stats.dart';
 import '../providers/fasting_provider.dart';
+import '../screens/fasting_stage_detail_screen.dart';
 import '../theme/app_palette.dart';
 import '../utils/app_formatters.dart';
 import '../widgets/app_bottom_sheet_container.dart';
@@ -21,6 +25,21 @@ class HomeScreen extends StatelessWidget {
       orElse: () => fastingStages.first,
     );
     final isActive = provider.hasActiveFast;
+    final stats = provider.stats;
+    final stageIndex = fastingStages.indexOf(stage);
+    final nextStage = stageIndex >= 0 && stageIndex < fastingStages.length - 1
+        ? fastingStages[stageIndex + 1]
+        : null;
+    final untilNextStage = nextStage == null
+        ? null
+        : Duration(minutes: nextStage.startMinutes) - provider.fastingDuration;
+    final reachedGoal = provider.goalRatio >= 1;
+    final percent = (provider.goalRatio * 100).floor();
+    final statusLabel = !isActive
+        ? null
+        : reachedGoal
+        ? '목표 달성 · +${_compactDuration(provider.overGoalDuration)}'
+        : '$percent% · ${_compactDuration(provider.remainingToGoal)} 남음';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -60,6 +79,8 @@ class HomeScreen extends StatelessWidget {
                                 goalHours: provider.selectedGoalHours,
                                 isActive: isActive,
                                 title: isActive ? '현재 공복 시간' : '단식 시작 할까요?',
+                                statusLabel: statusLabel,
+                                statusHighlighted: reachedGoal,
                               ),
                             ),
                             const SizedBox(height: 40),
@@ -74,6 +95,13 @@ class HomeScreen extends StatelessWidget {
                                 onPressed: () => _toggleFast(context),
                               ),
                             ),
+                            if (stats.totalCompleted > 0 || isActive) ...[
+                              const SizedBox(height: 32),
+                              _StreakSummaryCard(
+                                stats: stats,
+                                fallbackGoalHours: provider.selectedGoalHours,
+                              ),
+                            ],
                             if (isActive) ...[
                               const SizedBox(height: 40),
                               _NextMealSection(
@@ -88,8 +116,12 @@ class HomeScreen extends StatelessWidget {
                                       provider.nextMealTime,
                                       emptyText: '--:--',
                                     ),
+                                nextStage: nextStage,
+                                untilNextStage: untilNextStage,
                                 onEditStartTime: () =>
                                     _selectLastMealTime(context),
+                                onViewDetails: () =>
+                                    _showFastingStageDetails(context),
                               ),
                             ],
                           ],
@@ -236,6 +268,12 @@ class HomeScreen extends StatelessWidget {
       ).showSnackBar(const SnackBar(content: Text('단식 시작 시간이 수정되었어요.')));
     }
   }
+
+  Future<void> _showFastingStageDetails(BuildContext context) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const FastingStageDetailScreen()),
+    );
+  }
 }
 
 class _HomeHeader extends StatelessWidget {
@@ -345,13 +383,19 @@ class _NextMealSection extends StatelessWidget {
     required this.stage,
     required this.startTimeLabel,
     required this.nextMealLabel,
+    required this.nextStage,
+    required this.untilNextStage,
     required this.onEditStartTime,
+    required this.onViewDetails,
   });
 
   final FastingStage stage;
   final String startTimeLabel;
   final String nextMealLabel;
+  final FastingStage? nextStage;
+  final Duration? untilNextStage;
   final VoidCallback onEditStartTime;
+  final VoidCallback onViewDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -390,35 +434,69 @@ class _NextMealSection extends StatelessWidget {
                 color: AppPalette.accent,
                 valueRightPadding: 20,
               ),
+              if (nextStage != null && untilNextStage != null) ...[
+                const SizedBox(height: 10),
+                _TimeInfoRow(
+                  label: '다음 단계',
+                  value:
+                      '${nextStage!.startMinutes ~/ 60}시간 구간까지 ${_compactDuration(untilNextStage!)}',
+                  color: isDark
+                      ? AppPalette.darkTextPrimary
+                      : AppPalette.textPrimary,
+                  valueRightPadding: 20,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 32),
-        _InfoCard(stage: stage),
+        _InfoCard(stage: stage, onTap: onViewDetails),
+        const SizedBox(height: 18),
+        const _ReferencesSection(),
       ],
     );
   }
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.stage});
+String _compactDuration(Duration duration) {
+  final totalMinutes = duration.inMinutes < 0 ? 0 : duration.inMinutes;
+  final hours = totalMinutes ~/ 60;
+  final minutes = totalMinutes % 60;
+  if (hours == 0) {
+    return '$minutes분';
+  }
+  if (minutes == 0) {
+    return '$hours시간';
+  }
+  return '$hours시간 $minutes분';
+}
 
-  final FastingStage stage;
+class _StreakSummaryCard extends StatelessWidget {
+  const _StreakSummaryCard({
+    required this.stats,
+    required this.fallbackGoalHours,
+  });
+
+  final FastingStats stats;
+  final int fallbackGoalHours;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final FastingSession? last = stats.lastSession;
+    final lastAchieved = last?.achievedGoal(fallbackGoalHours) ?? false;
+    final week = stats.lastDays(7);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
         color: isDark ? AppPalette.darkCardBackground : AppPalette.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
-                .withValues(alpha: isDark ? 0.45 : 0.08),
+                .withValues(alpha: isDark ? 0.45 : 0.12),
             blurRadius: isDark ? 22 : 16,
             offset: const Offset(0, 4),
           ),
@@ -429,45 +507,286 @@ class _InfoCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: AppPalette.accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  _compactRangeLabel(stage.rangeLabel),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppPalette.white,
-                  ),
+              const Icon(
+                Icons.local_fire_department_rounded,
+                size: 22,
+                color: AppPalette.accent,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                stats.currentStreak > 0
+                    ? '${stats.currentStreak}일 연속 목표 달성'
+                    : '오늘부터 연속 기록을 시작해요',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? AppPalette.darkTextPrimary
+                      : AppPalette.textPrimary,
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  stage.title,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontSize: 16,
+              const Spacer(),
+              Text(
+                '최장 ${stats.longestStreak}일',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: 13,
+                  color: isDark
+                      ? AppPalette.darkTextSecondary
+                      : AppPalette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: week.map((day) {
+              final isToday = day.day == dateOnly(stats.now);
+              return Column(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: day.achieved
+                          ? AppPalette.accent
+                          : day.hasRecord
+                          ? AppPalette.accentSurface
+                          : (isDark
+                                ? AppPalette.darkCardHighlight
+                                : AppPalette.surface),
+                      border: isToday
+                          ? Border.all(color: AppPalette.accent, width: 1.5)
+                          : day.hasRecord && !day.achieved
+                          ? Border.all(
+                              color: AppPalette.accentRing.withValues(
+                                alpha: 0.6,
+                              ),
+                            )
+                          : null,
+                    ),
+                    child: day.achieved
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: AppPalette.white,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isToday ? '오늘' : _weekdayLabel(day.day),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+                      color: isToday
+                          ? AppPalette.accent
+                          : isDark
+                          ? AppPalette.darkTextSecondary
+                          : AppPalette.textMuted,
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+          if (last != null) ...[
+            const SizedBox(height: 14),
+            Divider(
+              height: 1,
+              color: isDark
+                  ? AppPalette.darkBorder
+                  : AppPalette.surfaceMuted.withValues(alpha: 0.6),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  '지난 단식',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    color: isDark
+                        ? AppPalette.darkTextSecondary
+                        : AppPalette.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  AppFormatters.formatDuration(last.duration),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: isDark
                         ? AppPalette.darkTextPrimary
                         : AppPalette.textPrimary,
                   ),
                 ),
+                const Spacer(),
+                Text(
+                  lastAchieved
+                      ? '목표 ${last.effectiveGoalHours(fallbackGoalHours)}시간 달성'
+                      : '목표까지 ${_compactDuration(Duration(hours: last.effectiveGoalHours(fallbackGoalHours)) - last.duration)} 부족',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: lastAchieved
+                        ? AppPalette.accent
+                        : isDark
+                        ? AppPalette.darkTextSecondary
+                        : AppPalette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _weekdayLabel(DateTime day) =>
+      const ['월', '화', '수', '목', '금', '토', '일'][day.weekday - 1];
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.stage, this.onTap});
+
+  final FastingStage stage;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Ink(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: isDark ? AppPalette.darkCardBackground : AppPalette.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
+                    .withValues(alpha: isDark ? 0.45 : 0.08),
+                blurRadius: isDark ? 22 : 16,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppPalette.accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      _compactRangeLabel(stage.rangeLabel),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppPalette.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      stage.title,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? AppPalette.darkTextPrimary
+                            : AppPalette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                stage.details.join(' '),
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: isDark
+                      ? AppPalette.darkTextSecondary
+                      : AppPalette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _compactRangeLabel(String label) {
+    return label.replaceAll('시간 이상', 'h~').replaceAll('시간', 'h');
+  }
+}
+
+class _ReferencesSection extends StatelessWidget {
+  const _ReferencesSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final references = healthReferencesForIds(featuredHealthReferenceIds);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: isDark
+                ? AppPalette.darkBorder
+                : AppPalette.surfaceMuted.withValues(alpha: 0.8),
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            stage.details.join(' '),
+            '출처 및 안내',
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
               fontSize: 14,
-              height: 1.5,
+              fontWeight: FontWeight.w700,
+              color: isDark
+                  ? AppPalette.darkTextPrimary
+                  : AppPalette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...references.map(
+            (reference) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ReferenceLink(reference: reference),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '카드 내용은 일반적인 건강 정보를 쉽게 풀어쓴 참고용 안내입니다.\n개인차가 크며, 증상이 있거나 기저질환·복용약이 있다면 의료진과 상담하세요.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontSize: 13,
+              height: 1.4,
+              fontWeight: FontWeight.w300,
               color: isDark
                   ? AppPalette.darkTextSecondary
                   : AppPalette.textSecondary,
@@ -477,9 +796,81 @@ class _InfoCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  String _compactRangeLabel(String label) {
-    return label.replaceAll('시간 이상', '+h').replaceAll('시간', 'h');
+class _ReferenceLink extends StatelessWidget {
+  const _ReferenceLink({required this.reference});
+
+  final HealthReference reference;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openReference(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.open_in_new_rounded,
+                  size: 16,
+                  color: AppPalette.accent,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reference.title,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? AppPalette.darkTextSecondary
+                            : AppPalette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      reference.citation,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        height: 1.2,
+                        fontWeight: FontWeight.w300,
+                        color: isDark
+                            ? AppPalette.darkTextMuted
+                            : AppPalette.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openReference(BuildContext context) async {
+    final uri = Uri.parse(reference.url);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('출처 링크를 열 수 없어요.')));
+    }
   }
 }
 

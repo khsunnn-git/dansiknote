@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../models/app_storage_data.dart';
 import '../models/fasting_session.dart';
+import '../models/meal_log.dart';
+import '../models/saved_video.dart';
 import '../models/weight_log.dart';
 
 class StorageService {
@@ -12,6 +14,10 @@ class StorageService {
   static const _settingsKey = 'settings';
   static const _weightLogsKey = 'weightLogs';
   static const _fastingHistoryKey = 'fastingHistory';
+  static const _mealLogsKey = 'mealLogs';
+  static const _savedVideosKey = 'savedVideos';
+  static const _hiddenRecipesKey = 'hiddenRecipes';
+  static const _recipeMemosKey = 'recipeMemos';
 
   Future<AppStorageData> loadAppData() async {
     final preferences = await SharedPreferences.getInstance();
@@ -34,6 +40,16 @@ class StorageService {
         preferences.getString(_fastingHistoryKey),
         FastingSession.fromJson,
       ),
+      mealLogs: _decodeList(
+        preferences.getString(_mealLogsKey),
+        MealLog.fromJson,
+      ),
+      savedVideos: _decodeList(
+        preferences.getString(_savedVideosKey),
+        SavedVideo.fromJson,
+      ),
+      hiddenRecipes: preferences.getStringList(_hiddenRecipesKey) ?? const [],
+      recipeMemos: _decodeStringMap(preferences.getString(_recipeMemosKey)),
     );
   }
 
@@ -62,6 +78,16 @@ class StorageService {
           appData.fastingHistory.map((session) => session.toJson()).toList(),
         ),
       ),
+      preferences.setString(
+        _mealLogsKey,
+        jsonEncode(appData.mealLogs.map((log) => log.toJson()).toList()),
+      ),
+      preferences.setString(
+        _savedVideosKey,
+        jsonEncode(appData.savedVideos.map((video) => video.toJson()).toList()),
+      ),
+      preferences.setStringList(_hiddenRecipesKey, appData.hiddenRecipes),
+      preferences.setString(_recipeMemosKey, jsonEncode(appData.recipeMemos)),
     ];
 
     await Future.wait(tasks);
@@ -74,7 +100,29 @@ class StorageService {
       preferences.remove(_settingsKey),
       preferences.remove(_weightLogsKey),
       preferences.remove(_fastingHistoryKey),
+      preferences.remove(_mealLogsKey),
+      preferences.remove(_savedVideosKey),
+      preferences.remove(_hiddenRecipesKey),
+      preferences.remove(_recipeMemosKey),
     ]);
+  }
+
+  Map<String, String> _decodeStringMap(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) {
+      return const {};
+    }
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) {
+        return const {};
+      }
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value is String) '${entry.key}': entry.value as String,
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 
   List<T> _decodeList<T>(

@@ -12,6 +12,8 @@ class AppBottomNavigation extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
+  static const _spacing = 32.0;
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -28,19 +30,33 @@ class AppBottomNavigation extends StatelessWidget {
               selected: currentIndex == 0,
               onTap: () => onTap(0),
             ),
-            const SizedBox(width: 82),
+            const SizedBox(width: _spacing),
             _NavItem(
-              icon: Icons.calendar_month_outlined,
-              label: '기록',
+              icon: Icons.insights_outlined,
+              label: '통계',
               selected: currentIndex == 1,
               onTap: () => onTap(1),
             ),
-            const SizedBox(width: 82),
+            const SizedBox(width: _spacing),
+            _NavItem(
+              icon: Icons.restaurant_menu_outlined,
+              label: '식단',
+              selected: currentIndex == 2,
+              onTap: () => onTap(2),
+            ),
+            const SizedBox(width: _spacing),
+            _NavItem(
+              icon: Icons.calendar_month_outlined,
+              label: '기록',
+              selected: currentIndex == 3,
+              onTap: () => onTap(3),
+            ),
+            const SizedBox(width: _spacing),
             _NavItem(
               icon: Icons.settings_outlined,
               label: '설정',
-              selected: currentIndex == 2,
-              onTap: () => onTap(2),
+              selected: currentIndex == 4,
+              onTap: () => onTap(4),
             ),
           ],
         ),

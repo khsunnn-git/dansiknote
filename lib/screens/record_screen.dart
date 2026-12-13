@@ -7,6 +7,7 @@ import '../models/weight_log.dart';
 import '../providers/fasting_provider.dart';
 import '../theme/app_palette.dart';
 import '../utils/app_formatters.dart';
+import '../widgets/fasting_end_time_dialog.dart';
 import '../widgets/soft_gradient_background.dart';
 import '../widgets/weight_input_dialog.dart';
 
@@ -59,11 +60,41 @@ class _RecordScreenState extends State<RecordScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: _RecordHeader(
-                          dateLabel: AppFormatters.formatDate(DateTime.now()),
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: _RecordHeader(
+                                dateLabel: AppFormatters.formatDate(
+                                  DateTime.now(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_isWeightTab
+                              ? provider.weightLogs.isNotEmpty
+                              : provider.fastingHistory.isNotEmpty)
+                            TextButton(
+                              onPressed: () => _confirmClearAll(context),
+                              style: TextButton.styleFrom(
+                                foregroundColor: isDark
+                                    ? AppPalette.darkTextSecondary
+                                    : AppPalette.textSecondary,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                textStyle: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              child: const Text('전체 삭제'),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       _RecordTabs(
@@ -89,6 +120,11 @@ class _RecordScreenState extends State<RecordScreen>
                               currentDuration: provider.fastingDuration,
                               hasActiveFast: provider.hasActiveFast,
                               lastMealTime: provider.lastMealTime,
+                              fallbackGoalHours: provider.selectedGoalHours,
+                              onEdit: (session) =>
+                                  _editFastingEndTime(context, session),
+                              onDelete: (session) =>
+                                  _deleteFastingSession(context, session),
                             ),
                           ],
                         ),
@@ -162,12 +198,95 @@ class _RecordScreenState extends State<RecordScreen>
     }
   }
 
+  Future<void> _confirmClearAll(BuildContext context) async {
+    final isWeight = _isWeightTab;
+    final kind = isWeight ? '체중' : '공복';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('$kind 기록을 모두 삭제할까요?'),
+        content: Text(
+          isWeight
+              ? '지금까지 입력한 체중 기록이 모두 지워지고 되돌릴 수 없어요.'
+              : '끝난 공복 기록이 모두 지워지고 되돌릴 수 없어요. 진행 중인 공복은 그대로 남아요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppPalette.accent),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+
+    final provider = context.read<FastingProvider>();
+    if (isWeight) {
+      await provider.clearWeightLogs();
+    } else {
+      await provider.clearFastingHistory();
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$kind 기록을 모두 삭제했어요.')));
+    }
+  }
+
   Future<void> _deleteWeight(BuildContext context, WeightLog log) async {
     await context.read<FastingProvider>().deleteWeight(log);
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('체중 기록을 삭제했어요.')));
+    }
+  }
+
+  Future<void> _editFastingEndTime(
+    BuildContext context,
+    FastingSession session,
+  ) async {
+    final endedAt = await showDialog<DateTime>(
+      context: context,
+      builder: (_) => FastingEndTimeDialog(
+        startedAt: session.startedAt,
+        initialEndedAt: session.endedAt,
+        title: '단식 종료 시간 수정',
+        actionLabel: '수정',
+        message: '단식을 끝낸 시간을 바꿀 수 있어요.',
+      ),
+    );
+    if (endedAt == null || !context.mounted) {
+      return;
+    }
+
+    await context.read<FastingProvider>().updateFastingSessionEnd(
+      target: session,
+      endedAt: endedAt,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('단식 종료 시간이 수정되었어요.')));
+    }
+  }
+
+  Future<void> _deleteFastingSession(
+    BuildContext context,
+    FastingSession session,
+  ) async {
+    await context.read<FastingProvider>().deleteFastingSession(session);
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('공복 기록을 삭제했어요.')));
     }
   }
 }
@@ -381,15 +500,7 @@ class _WeightEmptyIcon extends StatelessWidget {
         ? AppPalette.darkTextSecondary
         : AppPalette.textSecondary;
 
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        border: Border.all(color: color, width: 2),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Icon(Icons.more_horiz_rounded, size: 18, color: color),
-    );
+    return Icon(Icons.monitor_weight_outlined, size: 48, color: color);
   }
 }
 
@@ -653,12 +764,18 @@ class _FastingHistoryTab extends StatelessWidget {
     required this.currentDuration,
     required this.hasActiveFast,
     required this.lastMealTime,
+    required this.fallbackGoalHours,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final List<FastingSession> sessions;
   final Duration currentDuration;
   final bool hasActiveFast;
   final DateTime? lastMealTime;
+  final int fallbackGoalHours;
+  final ValueChanged<FastingSession> onEdit;
+  final ValueChanged<FastingSession> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -672,9 +789,10 @@ class _FastingHistoryTab extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        // 진행 중인 공복은 삭제할 수 없어요.
         if (hasActiveFast && lastMealTime != null)
           _HistoryCard(
-            title: '오늘 ${AppFormatters.formatDuration(currentDuration)} 진행중',
+            title: '${AppFormatters.formatDuration(currentDuration)} 진행중',
             subtitle:
                 '시작 ${AppFormatters.formatMonthDayDot(lastMealTime!)} ${AppFormatters.formatTime(lastMealTime!)}',
             highlighted: true,
@@ -682,17 +800,100 @@ class _FastingHistoryTab extends StatelessWidget {
         if (hasActiveFast && sessions.isNotEmpty) const SizedBox(height: 8),
         ...sessions.asMap().entries.map((entry) {
           final isLast = entry.key == sessions.length - 1;
+          final session = entry.value;
+          final goalHours = session.effectiveGoalHours(fallbackGoalHours);
+          final achieved = session.achievedGoal(fallbackGoalHours);
           return Padding(
             padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
-            child: _HistoryCard(
-              title:
-                  '${AppFormatters.formatDuration(entry.value.duration)} 진행완료',
-              subtitle:
-                  '시작 ${AppFormatters.formatMonthDayDot(entry.value.startedAt)} ${AppFormatters.formatTime(entry.value.startedAt)}',
+            child: _FastingSlidableCard(
+              session: session,
+              onEdit: () => onEdit(session),
+              onDelete: () => onDelete(session),
+              child: _HistoryCard(
+                title: '${AppFormatters.formatDuration(session.duration)} 진행완료',
+                subtitle:
+                    '시작 ${AppFormatters.formatMonthDayDot(session.startedAt)} ${AppFormatters.formatTime(session.startedAt)}'
+                    ' · 종료 ${AppFormatters.formatMonthDayDot(session.endedAt)} ${AppFormatters.formatTime(session.endedAt)}',
+                badge: achieved ? '$goalHours시간 달성' : '목표 $goalHours시간',
+                badgeHighlighted: achieved,
+                withShadow: false,
+              ),
             ),
           );
         }),
       ],
+    );
+  }
+}
+
+class _FastingSlidableCard extends StatelessWidget {
+  const _FastingSlidableCard({
+    required this.session,
+    required this.onEdit,
+    required this.onDelete,
+    required this.child,
+  });
+
+  final FastingSession session;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
+                .withValues(alpha: isDark ? 0.42 : 0.14),
+            blurRadius: isDark ? 22 : 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Slidable(
+          key: ValueKey(
+            'fasting-${session.startedAt.toIso8601String()}-${session.endedAt.toIso8601String()}',
+          ),
+          endActionPane: ActionPane(
+            motion: const ScrollMotion(),
+            extentRatio: 180 / 350,
+            children: [
+              CustomSlidableAction(
+                onPressed: (_) => onEdit(),
+                autoClose: true,
+                backgroundColor: isDark
+                    ? AppPalette.darkCardHighlight
+                    : AppPalette.accentSurface,
+                child: _WeightActionLabel(
+                  label: '수정',
+                  color: isDark
+                      ? AppPalette.darkTextPrimary
+                      : AppPalette.accent,
+                ),
+              ),
+              CustomSlidableAction(
+                onPressed: (_) => onDelete(),
+                autoClose: true,
+                backgroundColor: isDark
+                    ? AppPalette.accent
+                    : AppPalette.destructiveSurface,
+                child: _WeightActionLabel(
+                  label: '삭제',
+                  color: isDark ? AppPalette.white : AppPalette.destructiveText,
+                ),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
     );
   }
 }
@@ -712,16 +913,16 @@ class _FastingEmptyIcon extends StatelessWidget {
         children: [
           Positioned.fill(
             child: Icon(
-              Icons.description_outlined,
-              size: 36,
+              Icons.article_outlined,
+              size: 40,
               color: isDark
                   ? AppPalette.darkTextSecondary
                   : AppPalette.textSecondary,
             ),
           ),
           Positioned(
-            right: 1,
-            bottom: 0,
+            right: 2,
+            bottom: 2,
             child: Icon(
               Icons.close_rounded,
               size: 18,
@@ -741,44 +942,88 @@ class _HistoryCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.highlighted = false,
+    this.badge,
+    this.badgeHighlighted = false,
+    this.withShadow = true,
   });
 
   final String title;
   final String subtitle;
   final bool highlighted;
+  final String? badge;
+  final bool badgeHighlighted;
+  final bool withShadow;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: isDark ? AppPalette.darkCardBackground : AppPalette.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
-                .withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: isDark ? 22 : 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(withShadow ? 16 : 0),
+        boxShadow: withShadow
+            ? [
+                BoxShadow(
+                  color: (isDark ? AppPalette.darkShadow : AppPalette.shadow)
+                      .withValues(alpha: isDark ? 0.42 : 0.14),
+                  blurRadius: isDark ? 22 : 16,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: highlighted
-                  ? AppPalette.accent
-                  : isDark
-                  ? AppPalette.darkTextPrimary
-                  : AppPalette.textPrimary,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: highlighted
+                        ? AppPalette.accent
+                        : isDark
+                        ? AppPalette.darkTextPrimary
+                        : AppPalette.textPrimary,
+                  ),
+                ),
+              ),
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeHighlighted
+                        ? (isDark
+                              ? AppPalette.accent.withValues(alpha: 0.22)
+                              : AppPalette.accentSurface)
+                        : (isDark
+                              ? AppPalette.darkCardHighlight
+                              : AppPalette.surface),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: badgeHighlighted
+                          ? AppPalette.accent
+                          : isDark
+                          ? AppPalette.darkTextSecondary
+                          : AppPalette.textMuted,
+                    ),
+                  ),
+                ),
+            ],
           ),
           Text(
             subtitle,
